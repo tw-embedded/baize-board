@@ -37,3 +37,6 @@
 [submodule "android"]
 	path = android
 	url = https://github.com/tw-embedded/android
+[submodule "u-boot"]
+	path = u-boot
+	url = https://github.com/tw-embedded/u-boot
