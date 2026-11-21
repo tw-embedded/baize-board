@@ -1,0 +1,10 @@
+target remote:1234
+set architecture aarch64
+set disassemble-next-line on
+
+file ./u-boot/u-boot
+
+b board_init_r
+b initr_dm
+b uclass_add
+c
