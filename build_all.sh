@@ -134,7 +134,7 @@ function update_rootfs_for_dom0() {
 	sudo losetup $loopdev ../$DOM0_FS
 	sudo partprobe $loopdev
 	ls /dev/loop*
-	
+
 	# partition 2
 	rm -f rootfs.cpio
 	gunzip -c ../rootfs-hub/fake-dom0-fake-arm64.cpio.gz > rootfs.cpio
@@ -169,16 +169,26 @@ function update_rootfs_for_dom0() {
 	sudo mkdir -p p2/etc/apparmor/cache
 	sudo cp home.root.aa.bin p2/etc/apparmor/cache/home.root.aa.bin
 	# sudo cp load-apparmor-cache.sh p2/home/root/
-	sudo sudo sed -i 's|^\(/dev/root[[:space:]]\+/[[:space:]]\+[^[:space:]]\+[[:space:]]\+\)defaults\b|\1ro|' p2/etc/fstab
+	# updated from yocto
+	# sudo sudo sed -i 's|^\(/dev/root[[:space:]]\+/[[:space:]]\+[^[:space:]]\+[[:space:]]\+\)defaults\b|\1ro|' p2/etc/fstab
 
 	ls p2
 	sudo umount p2
 
-	# partition 1
-        if [ ! -d p1 ]; then
-                mkdir p1
+	# partition 3
+        if [ ! -d p3 ]; then
+                mkdir p3
         fi
-        sudo mount $loopdev"p1" p1
+        sudo mount $loopdev"p3" p3
+	sudo mkdir -p p3/{etc,var,home,root,opt}/{upper,work}
+	ls p3
+	sudo umount p3
+
+	# partition 1
+	if [ ! -d p1 ]; then
+		mkdir p1
+	fi
+	sudo mount $loopdev"p1" p1
 
 	VERITYLOG=$(sudo veritysetup format --hash=sha256 --data-block-size=4096 --hash-block-size=4096 "${loopdev}p2" rootfs.verity.hash)
 	printf '%s\n' "$VERITYLOG"
@@ -196,16 +206,16 @@ function update_rootfs_for_dom0() {
 	dtc -I dts -O dtb -o xen.dtb $VERITYFILE
 	rm $VERITYFILE
 	sudo cp *.dtb p1
-        sudo cp ../xen-4.17/dist/install/boot/xen p1
-        sudo cp xen.cfg p1
-        sudo cp startup-xen.nsh p1/startup.nsh
-        sudo cp ../linux-4.14/build/arch/arm64/boot/Image p1
-        sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen p1
+	sudo cp ../xen-4.17/dist/install/boot/xen p1
+	sudo cp xen.cfg p1
+	sudo cp startup-xen.nsh p1/startup.nsh
+	sudo cp ../linux-4.14/build/arch/arm64/boot/Image p1
+	sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen p1
 	#sudo veritysetup format --hash=sha256 --data-block-size=4096 --hash-block-size=4096 $loopdev"p2" rootfs.verity.hash
-        sudo cp rootfs.verity.hash p1/
+	sudo cp rootfs.verity.hash p1/
 
 	ls p1
-        sudo umount p1
+	sudo umount p1
 
 	sudo losetup -d $loopdev
 	popd
@@ -228,14 +238,18 @@ function prepare_images() {
 
 	if [ ! -f $DOM0_FS ]; then
 		dd if=/dev/zero of=$DOM0_FS bs=1M count=512
-		sgdisk -n 1:2048:264191 $DOM0_FS
-		sgdisk -n 2:264192:1048542 $DOM0_FS
+		sgdisk -n 1:2048:264191 -c 1:"kernel" $DOM0_FS
+		sgdisk -n 2:264192:788479 -c 2:"rootfs" $DOM0_FS
+		sgdisk -n 3:788480:985087 -c 3:"overlay" "$DOM0_FS"
+		sgdisk -n 4:985088:1048542 -c 4:"persist" "$DOM0_FS"
 		loopdev=$(sudo losetup -f)
 		echo $loopdev
 		sudo losetup $loopdev $DOM0_FS
 		sudo partprobe $loopdev
 		sudo mkfs.fat $loopdev"p1"
-		sudo mkfs.ext4 $loopdev"p2"
+		sudo mkfs.ext4 -F -L "rootfs" $loopdev"p2"
+		sudo mkfs.ext4 -F -L "overlay" $loopdev"p3"
+		sudo mkfs.ext4 -F -L "persist" $loopdev"p4"
 		sudo losetup -d $loopdev
 	fi
 	sgdisk -p $DOM0_FS
