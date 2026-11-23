@@ -5,7 +5,8 @@ set -e
 SOC_DEBUG=1
 ANDROID_BUILD_TYPE="userdebug"
 
-MISC_PATH=./supporting
+MP_DIR="$(pwd)/_cache/mount_points"
+MISC_PATH="$(pwd)/supporting"
 
 function build_board() {
 	if [ ! -d qemu/build ]; then
@@ -103,24 +104,24 @@ function update_rootfs_for_baremetal() {
 	sudo partprobe $loopdev
 	ls /dev/loop*
 	# partition 1
-	if [ ! -d p1 ]; then
-		mkdir p1
+	if [ ! -d $MP_DIR/p1 ]; then
+		mkdir $MP_DIR/p1
 	fi
-	sudo mount $loopdev"p1" p1
-	sudo cp *.dtb p1
-	sudo cp startup.nsh p1
-	sudo cp ../linux-4.14/build/arch/arm64/boot/Image p1
-	ls p1
-	sudo umount p1
+	sudo mount $loopdev"p1" $MP_DIR/p1
+	sudo cp *.dtb $MP_DIR/p1
+	sudo cp startup.nsh $MP_DIR/p1
+	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
+	ls $MP_DIR/p1
+	sudo umount $MP_DIR/p1
 	# partition 2
-	if [ ! -d p2 ]; then
-		mkdir p2
+	if [ ! -d $MP_DIR/p2 ]; then
+		mkdir $MP_DIR/p2
 	fi
-	sudo mount $loopdev"p2" p2
-	sudo rm -rf p2/*
-	sudo tar xf ../rootfs-hub/baremetal.tar.gz -C p2/
-	ls p2
-	sudo umount p2
+	sudo mount $loopdev"p2" $MP_DIR/p2
+	sudo rm -rf $MP_DIR/p2/*
+	sudo tar xf ../rootfs-hub/baremetal.tar.gz -C $MP_DIR/p2/
+	ls $MP_DIR/p2
+	sudo umount $MP_DIR/p2
 
 	sudo losetup -d $loopdev
 	cd -
@@ -137,58 +138,58 @@ function update_rootfs_for_dom0() {
 
 	# partition 2
 	rm -f rootfs.cpio
-	gunzip -c ../rootfs-hub/fake-dom0-fake-arm64.cpio.gz > rootfs.cpio
-	if [ ! -d p2 ]; then
-		mkdir p2
+	gunzip -c ../rootfs-hub/fake-dom0-fake-arm64.cpio.gz > $MP_DIR/rootfs.cpio
+	if [ ! -d $MP_DIR/p2 ]; then
+		mkdir $MP_DIR/p2
 	fi
-	sudo mount $loopdev"p2" p2
-	sudo rm -rf p2/*
-	cd p2
-	sudo cpio -idm < ../rootfs.cpio
-	rm -f ../rootfs.cpio
-	cd ..
-	sudo mkdir p2/home/root/domu
-	sudo cp start-*.sh p2/home/root/
-	ls p2
+	sudo mount $loopdev"p2" $MP_DIR/p2
+	sudo rm -rf $MP_DIR/p2/*
+	cd $MP_DIR/p2
+	sudo cpio -idm < $MP_DIR/rootfs.cpio
+	rm -f $MP_DIR/rootfs.cpio
+	cd $MISC_PATH
+	sudo mkdir $MP_DIR/p2/home/root/domu
+	sudo cp start-*.sh $MP_DIR/p2/home/root/
+	ls $MP_DIR/p2
 	# install modules
 	# install trusted app
 	if [ -d ../app/trusted/optee_client/build ]; then
 		# systemctl status tee-supplicant@teepriv0
-		sudo cp ../app/trusted/optee_client/build/install/sbin/* p2/usr/sbin/
+		sudo cp ../app/trusted/optee_client/build/install/sbin/* $MP_DIR/p2/usr/sbin/
 	fi
-	sudo mkdir p2/lib/optee_armtz
+	sudo mkdir $MP_DIR/p2/lib/optee_armtz
 	if [ -d ../app/trusted/optee_examples/out ]; then
-		sudo cp ../app/trusted/optee_examples/out/ta/8aaaf200-2450-11e4-abe2-0002a5d5c51b.ta p2/lib/optee_armtz/
-		sudo cp ../app/trusted/optee_examples/out/ca/optee_example_hello_world p2/home/root/
+		sudo cp ../app/trusted/optee_examples/out/ta/8aaaf200-2450-11e4-abe2-0002a5d5c51b.ta $MP_DIR/p2/lib/optee_armtz/
+		sudo cp ../app/trusted/optee_examples/out/ca/optee_example_hello_world $MP_DIR/p2/home/root/
 	fi
 
-	sudo cp aa.sh p2/home/root/
-	sudo mkdir -p p2/etc/apparmor.d
-	sudo cp home.root.aa.sh p2/etc/apparmor.d/
-	sudo apparmor_parser -Q -W -o home.root.aa.bin p2/etc/apparmor.d/home.root.aa.sh
-	sudo mkdir -p p2/etc/apparmor/cache
-	sudo cp home.root.aa.bin p2/etc/apparmor/cache/home.root.aa.bin
-	# sudo cp load-apparmor-cache.sh p2/home/root/
+	sudo cp aa.sh $MP_DIR/p2/home/root/
+	sudo mkdir -p $MP_DIR/p2/etc/apparmor.d
+	sudo cp home.root.aa.sh $MP_DIR/p2/etc/apparmor.d/
+	sudo apparmor_parser -Q -W -o home.root.aa.bin $MP_DIR/p2/etc/apparmor.d/home.root.aa.sh
+	sudo mkdir -p $MP_DIR/p2/etc/apparmor/cache
+	sudo cp home.root.aa.bin $MP_DIR/p2/etc/apparmor/cache/home.root.aa.bin
+	# sudo cp load-apparmor-cache.sh $MP_DIR/p2/home/root/
 	# updated from yocto
-	# sudo sudo sed -i 's|^\(/dev/root[[:space:]]\+/[[:space:]]\+[^[:space:]]\+[[:space:]]\+\)defaults\b|\1ro|' p2/etc/fstab
+	# sudo sudo sed -i 's|^\(/dev/root[[:space:]]\+/[[:space:]]\+[^[:space:]]\+[[:space:]]\+\)defaults\b|\1ro|' $MP_DIR/p2/etc/fstab
 
-	ls p2
-	sudo umount p2
+	ls $MP_DIR/p2
+	sudo umount $MP_DIR/p2
 
 	# partition 3
-        if [ ! -d p3 ]; then
-                mkdir p3
+        if [ ! -d $MP_DIR/p3 ]; then
+                mkdir $MP_DIR/p3
         fi
-        sudo mount $loopdev"p3" p3
-	sudo mkdir -p p3/{etc,var,home,root,opt}/{upper,work}
-	ls p3
-	sudo umount p3
+        sudo mount $loopdev"p3" $MP_DIR/p3
+	sudo mkdir -p $MP_DIR/p3/{etc,var,home,root,opt}/{upper,work}
+	ls $MP_DIR/p3
+	sudo umount $MP_DIR/p3
 
 	# partition 1
-	if [ ! -d p1 ]; then
-		mkdir p1
+	if [ ! -d $MP_DIR/p1 ]; then
+		mkdir $MP_DIR/p1
 	fi
-	sudo mount $loopdev"p1" p1
+	sudo mount $loopdev"p1" $MP_DIR/p1
 
 	VERITYLOG=$(sudo veritysetup format --hash=sha256 --data-block-size=4096 --hash-block-size=4096 "${loopdev}p2" rootfs.verity.hash)
 	printf '%s\n' "$VERITYLOG"
@@ -205,17 +206,17 @@ function update_rootfs_for_dom0() {
 }" "$VERITYFILE"
 	dtc -I dts -O dtb -o xen.dtb $VERITYFILE
 	rm $VERITYFILE
-	sudo cp *.dtb p1
-	sudo cp ../xen-4.17/dist/install/boot/xen p1
-	sudo cp xen.cfg p1
-	sudo cp startup-xen.nsh p1/startup.nsh
-	sudo cp ../linux-4.14/build/arch/arm64/boot/Image p1
-	sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen p1
+	sudo cp *.dtb $MP_DIR/p1
+	sudo cp ../xen-4.17/dist/install/boot/xen $MP_DIR/p1
+	sudo cp xen.cfg $MP_DIR/p1
+	sudo cp startup-xen.nsh $MP_DIR/p1/startup.nsh
+	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
+	sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen $MP_DIR/p1
 	#sudo veritysetup format --hash=sha256 --data-block-size=4096 --hash-block-size=4096 $loopdev"p2" rootfs.verity.hash
-	sudo cp rootfs.verity.hash p1/
+	sudo cp rootfs.verity.hash $MP_DIR/p1/
 
-	ls p1
-	sudo umount p1
+	ls $MP_DIR/p1
+	sudo umount $MP_DIR/p1
 
 	sudo losetup -d $loopdev
 	popd
@@ -310,30 +311,31 @@ function update_rootfs_for_domu() {
 	sudo partprobe $loopdev
 	ls /dev/loop*
 	# partition 1
-	if [ ! -d p1 ]; then
-		mkdir p1
+	if [ ! -d $MP_DIR/p1 ]; then
+		mkdir $MP_DIR/p1
 	fi
-	sudo mount $loopdev"p1" p1
-	sudo cp *.dtb p1
-	sudo cp ../domu-kernel/build/arch/arm64/boot/Image p1
-	sudo cp ../domu-kernel/build/arch/arm64/boot/dts/fake/fake-domu.dtb p1
-	sudo cp domu.cfg p1
-	ls p1
-	sudo umount p1
+	sudo mount $loopdev"p1" $MP_DIR/p1
+	sudo cp *.dtb $MP_DIR/p1
+	sudo cp ../domu-kernel/build/arch/arm64/boot/Image $MP_DIR/p1
+	sudo cp ../domu-kernel/build/arch/arm64/boot/dts/fake/fake-domu.dtb $MP_DIR/p1
+	sudo cp domu.cfg $MP_DIR/p1
+	ls $MP_DIR/p1
+	sudo umount $MP_DIR/p1
 	# partition 2
+	cd $MP_DIR
 	rm -f rootfs.cpio
-	gunzip -c ../rootfs-hub/baize-domu-fake-arm64.cpio.gz > rootfs.cpio
-	if [ ! -d p2 ]; then
-		mkdir p2
+	gunzip -c $MISC_PATH/../rootfs-hub/baize-domu-fake-arm64.cpio.gz > rootfs.cpio
+	if [ ! -d $MP_DIR/p2 ]; then
+		mkdir $MP_DIR/p2
 	fi
-	sudo mount $loopdev"p2" p2
-	sudo rm -rf p2/*
-	cd p2
+	sudo mount $loopdev"p2" $MP_DIR/p2
+	sudo rm -rf $MP_DIR/p2/*
+	cd $MP_DIR/p2
 	sudo cpio -idm < ../rootfs.cpio
 	rm -f ../rootfs.cpio
 	cd ..
-	ls p2
-	sudo umount p2
+	ls $MP_DIR/p2
+	sudo umount $MP_DIR/p2
 
 	sudo losetup -d $loopdev
 	popd
@@ -415,26 +417,26 @@ function update_rootfs_for_android() {
 	sudo partprobe $loopdev
 	ls /dev/loop*
 	# partition 1
-	if [ ! -d p1 ]; then
-		mkdir p1
+	if [ ! -d $MP_DIR/p1 ]; then
+		mkdir $MP_DIR/p1
 	fi
-	sudo mount $loopdev"p1" p1
-	sudo cp android.cfg p1
-	sudo cp ../rootfs-hub/android/Image p1
-	sudo cp virtio-gpu.dtb p1
-	ls p1
-	sudo umount p1
-	if [ ! -d p2 ]; then
-		mkdir p2
+	sudo mount $loopdev"p1" $MP_DIR/p1
+	sudo cp android.cfg $MP_DIR/p1
+	sudo cp ../rootfs-hub/android/Image $MP_DIR/p1
+	sudo cp virtio-gpu.dtb $MP_DIR/p1
+	ls $MP_DIR/p1
+	sudo umount $MP_DIR/p1
+	if [ ! -d $MP_DIR/p2 ]; then
+		mkdir $MP_DIR/p2
 	fi
-	sudo mount $loopdev"p4" p2
-	sudo rm -rf p2/*
-	sudo cp ../rootfs-hub/android/ramdisk-v3.cpio p2
-	sudo cp ../rootfs-hub/android/userdebug/*.img p2
-	ls p2
+	sudo mount $loopdev"p4" $MP_DIR/p2
+	sudo rm -rf $MP_DIR/p2/*
+	sudo cp ../rootfs-hub/android/ramdisk-v3.cpio $MP_DIR/p2
+	sudo cp ../rootfs-hub/android/userdebug/*.img $MP_DIR/p2
+	ls $MP_DIR/p2
 	sudo mkfs.ext4 -F $loopdev"p2" # clear metadata
 	sudo mkfs.ext4 -F $loopdev"p3" # clear data
-	sudo umount p2
+	sudo umount $MP_DIR/p2
 
 	sudo losetup -d $loopdev
 	popd

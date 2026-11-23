@@ -2,13 +2,14 @@
 
 #set -e
 
+MP_DIR="$(pwd)/../_cache/mount_points"
+
 if [ $# -ne 1 ] ; then
 	echo please input the loop id!!!
 	exit
 fi
 
-sudo umount ../supporting/p1 ../supporting/p2
-sudo umount p1 p2
+sudo umount $MP_DIR/p1 $MP_DIR/p2
 
 loopdev="/dev/loop"$1
 echo remove $loopdev
