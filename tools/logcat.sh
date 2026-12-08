@@ -1,40 +1,75 @@
 #!/bin/bash
 
-IMG=../android.rootfs
-OUTDIR=../_cache/log
+set -euo pipefail
 
-loopdev=$(sudo losetup --find --show --partscan $IMG)
-echo "Loop device: $loopdev"
-sleep 1
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+IMG="$SCRIPT_DIR/../android.rootfs"
+OUTDIR="$SCRIPT_DIR/../_cache/log"
+
+if [[ ! -f "$IMG" ]]; then
+  echo "ERROR: Image not found: $IMG" >&2
+  exit 1
+fi
+
+sudo -v
+loopdev=$(sudo losetup --find --show --read-only --partscan "$IMG")
+tmpdir=
+cleanup() {
+  local status=$?
+  if [[ -n "$tmpdir" ]]; then
+    sudo rm -rf -- "$tmpdir" || status=$?
+  fi
+  sudo losetup -d "$loopdev" || status=$?
+  return "$status"
+}
+trap cleanup EXIT
+echo "Loop device: $loopdev (read-only)"
 
 PART="${loopdev}p3"
+for ((attempt = 0; attempt < 10; attempt++)); do
+  [[ -b "$PART" ]] && break
+  sleep 0.2
+done
+if [[ ! -b "$PART" ]]; then
+  echo "ERROR: Data partition not found: $PART" >&2
+  exit 1
+fi
 
-echo "=== Dumping logcat files ==="
-mkdir -p "$OUTDIR/logd" "$OUTDIR/anr" "$OUTDIR/dropbox"
-rm -rf "$OUTDIR"/*/*
+# debugfs can return zero even when it cannot read the filesystem.
+stats=$(sudo debugfs -R stats "$PART")
+if ! grep -q 'Filesystem magic number:.*0xEF53' <<< "$stats"; then
+  echo "ERROR: Cannot read an ext4 filesystem on $PART." >&2
+  exit 1
+fi
 
-sudo debugfs -R "dump misc/logd/logcat.txt $OUTDIR/logd/logcat.txt" "$PART" 2>/dev/null
-sudo debugfs -R "dump misc/logd/logcat.txt.1 $OUTDIR/logd/logcat.txt.1" "$PART" 2>/dev/null
-sudo debugfs -R "dump misc/logd/logcat.txt.2 $OUTDIR/logd/logcat.txt.2" "$PART" 2>/dev/null
-sudo debugfs -R "dump misc/logd/event-log-tags $OUTDIR/logd/event-log-tags" "$PART" 2>/dev/null
-
-echo "=== Dumping anr files ==="
-for f in $(sudo debugfs -R "ls -p anr" "$PART" 2>/dev/null | cut -d/ -f6 | grep -v "^$" | grep -v "^\\.$" | grep -v "^\\.\\.$"); do
-  sudo debugfs -R "dump anr/$f $OUTDIR/anr/$f" "$PART" 2>/dev/null
+tmpdir=$(mktemp -d)
+for path in misc/logd anr system/dropbox tombstones; do
+  echo "=== Reading /data/$path ==="
+  listing=$(sudo debugfs -R "ls -p /$path" "$PART")
+  if ! grep -q '^/[0-9]' <<< "$listing"; then
+    echo "WARNING: /data/$path is missing or unreadable." >&2
+    continue
+  fi
+  sudo debugfs -R "rdump /$path \"$tmpdir\"" "$PART"
 done
 
-echo "=== Dumping dropbox files ==="
-for f in $(sudo debugfs -R "ls -p system/dropbox" "$PART" 2>/dev/null | cut -d/ -f6 | grep -v "^$" | grep -v "^\\.$" | grep -v "^\\.\\.$"); do
-  sudo debugfs -R "dump system/dropbox/$f $OUTDIR/dropbox/$f" "$PART" 2>/dev/null
-done
+files=$(sudo find "$tmpdir" -type f -size +0c -print)
+if [[ -z "$files" ]]; then
+  echo "ERROR: No non-empty log files could be extracted from $IMG." >&2
+  echo "Check the errors above. Updating the Android image formats /data;" >&2
+  echo "otherwise check Android boot progress and init.svc.log_persistent." >&2
+  echo "Existing logs in $OUTDIR have not been removed." >&2
+  exit 1
+fi
 
-sudo losetup -d "$loopdev"
-sudo chown -R izaac:izaac "$OUTDIR"
+sudo chown -R "${SUDO_UID:-$UID}:${SUDO_GID:-$(id -g)}" "$tmpdir"
+mkdir -p "$OUTDIR"
+cp -a "$tmpdir/." "$OUTDIR/"
 
 echo ""
-echo "=== Done ==="
-echo "logd:"
-ls -lh "$OUTDIR/logd/"
-echo "anr:"
-ls -lh "$OUTDIR/anr/"
-echo "dropbox: $(ls "$OUTDIR/dropbox/" | wc -l) files"
+echo "=== Extracted logs to $OUTDIR (existing logs preserved) ==="
+find "$tmpdir" -type f -size +0c -printf '%P (%s bytes)\n'
+if ! find "$tmpdir/logd" -type f -name 'logcat*' -size +0c -print -quit 2>/dev/null | grep -q .; then
+  echo "WARNING: Other diagnostic files were extracted, but no non-empty logcat files." >&2
+  echo "In Android, check: getprop init.svc.log_persistent" >&2
+fi

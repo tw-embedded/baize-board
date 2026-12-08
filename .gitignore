@@ -5,6 +5,7 @@ pflash.raw
 vmlinux
 supporting/*.dtb
 supporting/*.hash
+supporting/*.bin
 rtos/libc/build
 rtos/app/rust/target
 rtos/app/rust/Cargo.lock

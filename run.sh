@@ -2,6 +2,7 @@
 
 DEBUG=""
 QEMU_ENV=""
+QMP_ARGS=()
 
 # unsafe for performance optimization
 ANDROID_DRIVE="-drive if=none,file=android.rootfs,id=hd3,cache=unsafe -device virtio-blk-device,drive=hd3"
@@ -43,10 +44,12 @@ for arg in "$@"; do
 	-v|v) # for EC2 & android
 	    DISPLAY_OPT="-device virtio-gpu-device -display none -vnc :1 -serial stdio"
 	    QEMU_ENV=""
+	    QMP_ARGS=()
 	    ;;
         -u|u|ui)
             ensure_compositor
-            DISPLAY_OPT="-device virtio-gpu-device,edid=off,xres=640,yres=480,blob=off -device virtio-gpu-device,edid=on,xres=800,yres=600,blob=off -m 2G -display gtk,gl=es -serial stdio"
+            DISPLAY_OPT="-device virtio-gpu-device,id=linux-gpu,edid=off,xres=640,yres=480,blob=off -device virtio-gpu-device,id=android-gpu,edid=on,xres=800,yres=600,blob=off -m 2G -display gtk,gl=es -serial stdio"
+            QMP_ARGS=(-qmp "unix:_cache/log/qemu-qmp.sock,server=on,wait=off")
             QEMU_ENV="QEMU_GTK_DETACH_GFX=second QEMU_GTK_GFX_SIZES=640x480,800x600"
             if grep -qi microsoft /proc/version 2>/dev/null; then
                 QEMU_ENV="GDK_BACKEND=wayland GALLIUM_DRIVER=d3d12 MESA_LOADER_DRIVER_OVERRIDE=d3d12 ${QEMU_ENV}"
@@ -71,4 +74,5 @@ env ${QEMU_ENV} ./qemu/build/qemu-system-aarch64 -machine baize \
 	-device virtio-blk-device,drive=hd1 \
 	-drive if=none,file=dom0.rootfs,id=hd0 \
 	-device virtio-blk-device,drive=hd0 \
+	"${QMP_ARGS[@]}" \
 	${DEBUG}
