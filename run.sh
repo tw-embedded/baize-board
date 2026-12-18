@@ -49,6 +49,8 @@ for arg in "$@"; do
         -u|u|ui)
             ensure_compositor
             DISPLAY_OPT="-device virtio-gpu-device,id=linux-gpu,edid=off,xres=640,yres=480,blob=off -device virtio-gpu-device,id=android-gpu,edid=on,xres=800,yres=600,blob=off -m 2G -display gtk,gl=es -serial stdio"
+	    # ./run.sh ui 2>_cache/log/qemu-stderr.log
+	    # python3 tools/capture-display.py
             QMP_ARGS=(-qmp "unix:_cache/log/qemu-qmp.sock,server=on,wait=off")
             QEMU_ENV="QEMU_GTK_DETACH_GFX=second QEMU_GTK_GFX_SIZES=640x480,800x600"
             if grep -qi microsoft /proc/version 2>/dev/null; then
@@ -76,3 +78,7 @@ env ${QEMU_ENV} ./qemu/build/qemu-system-aarch64 -machine baize \
 	-device virtio-blk-device,drive=hd0 \
 	"${QMP_ARGS[@]}" \
 	${DEBUG}
+
+# coredumpctl list qemu-system-aarch64
+# coredumpctl debug ${pid}
+
