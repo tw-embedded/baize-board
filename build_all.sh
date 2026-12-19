@@ -77,6 +77,24 @@ function build_dtb() {
 	dtc -I dts -O dtb -o $MISC_PATH/xen.dtb $MISC_PATH/xen.dts
 }
 
+function generate_uefi_keys() {
+	if [ ! -d _cache/uefi_keys ]; then
+		mkdir _cache/uefi_keys
+		cd _cache/uefi_keys
+		openssl req -new -x509 -newkey rsa:2048 -subj "/CN=UEFI DB Key/" -keyout uefi-db.key -out uefi-db.crt -days 3650 -nodes -sha256
+		openssl x509 -in uefi-db.crt -outform DER -out uefi-db.cer
+		openssl req -new -x509 -newkey rsa:2048 -subj "/CN=UEFI KEY EXCHANGE Key/" -keyout uefi-kek.key -out uefi-kek.crt -days 3650 -nodes -sha256
+		openssl x509 -in uefi-kek.crt -outform DER -out uefi-kek.cer
+		openssl req -new -x509 -newkey rsa:2048 -subj "/CN=UEFI PLATFORM Key/" -keyout uefi-pk.key -out uefi-pk.crt -days 3650 -nodes -sha256
+		openssl x509 -in uefi-pk.crt -outform DER -out uefi-pk.cer
+		cd -
+		if [ ! -d edk2/FakePkg/keys ]; then
+			mkdir edk2/FakePkg/keys
+		fi
+		cp _cache/uefi_keys/*.cer edk2/FakePkg/keys/
+	fi
+}
+
 function build_xen() {
 	if [ ! -f xen-4.17/xen/.config ]; then
 		cd xen-4.17/xen
@@ -88,6 +106,10 @@ function build_xen() {
 	fi
 	cd xen-4.17
 	make dist-xen XEN_TARGET_ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- debug=y -j4
+
+	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./dist/install/boot/xen.signed.efi ./dist/install/boot/xen
+	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./dist/install/boot/xen.signed.efi
+	sbverify --list ./dist/install/boot/xen.signed.efi
 	cd -
 }
 
@@ -207,7 +229,7 @@ function update_rootfs_for_dom0() {
 	dtc -I dts -O dtb -o xen.dtb $VERITYFILE
 	rm $VERITYFILE
 	sudo cp *.dtb $MP_DIR/p1
-	sudo cp ../xen-4.17/dist/install/boot/xen $MP_DIR/p1
+	sudo cp ../xen-4.17/dist/install/boot/xen.signed.efi $MP_DIR/p1/xen
 	sudo cp xen.cfg $MP_DIR/p1
 	sudo cp startup-xen.nsh $MP_DIR/p1/startup.nsh
 	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
@@ -444,6 +466,8 @@ function update_rootfs_for_android() {
 
 function main() {
 	echo "start building..."
+	generate_uefi_keys
+
 	build_board
 	build_uefi
 	build_teeos
