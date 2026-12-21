@@ -33,6 +33,8 @@ function build_uefi() {
 	source edksetup.sh
 	export GCC5_AARCH64_PREFIX=aarch64-linux-gnu-
 	build -a AARCH64 -t GCC5 -b DEBUG -p FakePkg/Fake.dsc #-v
+	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.efi
+	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi
 	cd -
 }
 
@@ -228,9 +230,12 @@ function update_rootfs_for_dom0() {
 }" "$VERITYFILE"
 	dtc -I dts -O dtb -o xen.dtb $VERITYFILE
 	rm $VERITYFILE
+	sudo rm -rf $MP_DIR/p1/*
 	sudo cp *.dtb $MP_DIR/p1
+	sudo mkdir $MP_DIR/p1/EFI
+	sudo cp ../edk2/Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi $MP_DIR/p1/EFI/xen-loader.efi
 	sudo cp ../xen-4.17/dist/install/boot/xen.signed.efi $MP_DIR/p1/xen
-	sudo cp xen.cfg $MP_DIR/p1
+	sudo cp xen.cfg $MP_DIR/p1/
 	sudo cp startup-xen.nsh $MP_DIR/p1/startup.nsh
 	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
 	sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen $MP_DIR/p1
