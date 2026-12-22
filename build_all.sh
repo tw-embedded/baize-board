@@ -145,12 +145,12 @@ function build_xen() {
 	fi
 	cd xen-4.17
 	make dist-xen XEN_TARGET_ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- debug=y -j4
-
-	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./dist/install/boot/xen.signed ./dist/install/boot/xen
-	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./dist/install/boot/xen.signed
-	sbverify --list ./dist/install/boot/xen.signed
-	#add_sign_with_sbat ./dist/install/boot/xen
 	cd -
+
+	sbsign --key ./_cache/uefi_keys/uefi-db.key --cert ./_cache/uefi_keys/uefi-db.crt --output ./xen-4.17/dist/install/boot/xen.signed ./xen-4.17/dist/install/boot/xen
+	sbverify --cert ./_cache/uefi_keys/uefi-db.crt ./xen-4.17/dist/install/boot/xen.signed
+	sbverify --list ./xen-4.17/dist/install/boot/xen.signed
+	#add_sign_with_sbat ./dist/install/boot/xen
 }
 
 BAREMETAL_FS=baremetal.rootfs
@@ -276,7 +276,7 @@ function update_rootfs_for_dom0() {
 	sudo cp ../xen-4.17/dist/install/boot/xen.signed $MP_DIR/p1/xen
 	sudo cp xen.cfg $MP_DIR/p1/
 	sudo cp startup-xen.nsh $MP_DIR/p1/startup.nsh
-	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
+	sudo cp ../linux-4.14/build/arch/arm64/boot/Image.signed $MP_DIR/p1/Image
 	sudo cp ../rtos/threadx/build/ports/cortex_a53/gnu/threadxen $MP_DIR/p1
 	#sudo veritysetup format --hash=sha256 --data-block-size=4096 --hash-block-size=4096 $loopdev"p2" rootfs.verity.hash
 	sudo cp rootfs.verity.hash $MP_DIR/p1/
@@ -366,6 +366,8 @@ function build_kernel() {
 	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=build -j 2
 	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=build modules_install INSTALL_MOD_PATH=.
 	cd -
+
+	sbsign --key ./_cache/uefi_keys/uefi-db.key --cert ./_cache/uefi_keys/uefi-db.crt --output ./linux-4.14/build/arch/arm64/boot/Image.signed ./linux-4.14/build/arch/arm64/boot/Image
 }
 
 function update_rootfs_for_domu() {
