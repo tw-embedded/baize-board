@@ -20,6 +20,43 @@ function build_board() {
 	cd -
 }
 
+function build_shim() {
+	cd shim
+	make ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- VERBOSE=1 VENDOR_CERT_FILE=../_cache/uefi_keys/uefi-db.cer DEFAULT_LOADER='\\EFI\\xen-loader.efi'
+	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output shimaa64.signed.efi shimaa64.efi
+	sbverify --cert ../_cache/uefi_keys/uefi-db.crt shimaa64.signed.efi
+	rm -rf ./gnu-efi/gnuefi/gnu-efi.pc
+	cd -
+}
+
+function add_sign_with_sbat() {
+    local efi_file_name="$1"
+    local sbat_csv="${2:-../supporting/xen_sbat.csv}"
+    local key_file="${3:-../_cache/uefi_keys/uefi-db.key}"
+    local cert_file="${4:-../_cache/uefi_keys/uefi-db.crt}"
+
+    local objdump_bin="${OBJDUMP:-aarch64-linux-gnu-objdump}"
+    local objcopy_bin="${OBJCOPY:-aarch64-linux-gnu-objcopy}"
+
+    echo "start add signature and sbat"
+    local vma
+    vma=$("$objdump_bin" -p "$efi_file_name" | awk '/SizeOfImage/ {print "0x" $2; exit}')
+    if [ -z "$vma" ]; then
+        echo "Error: failed to read SizeOfImage from $efi_file_name" >&2
+        return 1
+    fi
+
+    "$objcopy_bin" \
+        --add-section ".sbat=${sbat_csv}" \
+        --set-section-flags ".sbat=contents,alloc,load,readonly,data" \
+        --change-section-vma ".sbat=${vma}" \
+        "$efi_file_name" "${efi_file_name}.sbat"
+
+    sbsign --key "$key_file" --cert "$cert_file" --output "${efi_file_name}.signed" "${efi_file_name}.sbat"
+
+    sbverify --cert "$cert_file" "${efi_file_name}.signed"
+}
+
 function build_uefi() {
 	if [ $SOC_DEBUG -eq 1 ]; then
 		EDK2_PATH=debug
@@ -33,8 +70,8 @@ function build_uefi() {
 	source edksetup.sh
 	export GCC5_AARCH64_PREFIX=aarch64-linux-gnu-
 	build -a AARCH64 -t GCC5 -b DEBUG -p FakePkg/Fake.dsc #-v
-	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.efi
-	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi
+
+	add_sign_with_sbat ./Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.efi
 	cd -
 }
 
@@ -109,9 +146,10 @@ function build_xen() {
 	cd xen-4.17
 	make dist-xen XEN_TARGET_ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- debug=y -j4
 
-	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./dist/install/boot/xen.signed.efi ./dist/install/boot/xen
-	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./dist/install/boot/xen.signed.efi
-	sbverify --list ./dist/install/boot/xen.signed.efi
+	sbsign --key ../_cache/uefi_keys/uefi-db.key --cert ../_cache/uefi_keys/uefi-db.crt --output ./dist/install/boot/xen.signed ./dist/install/boot/xen
+	sbverify --cert ../_cache/uefi_keys/uefi-db.crt ./dist/install/boot/xen.signed
+	sbverify --list ./dist/install/boot/xen.signed
+	#add_sign_with_sbat ./dist/install/boot/xen
 	cd -
 }
 
@@ -233,8 +271,9 @@ function update_rootfs_for_dom0() {
 	sudo rm -rf $MP_DIR/p1/*
 	sudo cp *.dtb $MP_DIR/p1
 	sudo mkdir $MP_DIR/p1/EFI
-	sudo cp ../edk2/Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.signed.efi $MP_DIR/p1/EFI/xen-loader.efi
-	sudo cp ../xen-4.17/dist/install/boot/xen.signed.efi $MP_DIR/p1/xen
+	sudo cp ../shim/shimaa64.signed.efi $MP_DIR/p1/EFI/shimaa64.efi
+	sudo cp ../edk2/Build/Fake-AARCH64/DEBUG_GCC5/AARCH64/xen-loader.efi.signed $MP_DIR/p1/EFI/xen-loader.efi
+	sudo cp ../xen-4.17/dist/install/boot/xen.signed $MP_DIR/p1/xen
 	sudo cp xen.cfg $MP_DIR/p1/
 	sudo cp startup-xen.nsh $MP_DIR/p1/startup.nsh
 	sudo cp ../linux-4.14/build/arch/arm64/boot/Image $MP_DIR/p1
@@ -474,6 +513,7 @@ function main() {
 	generate_uefi_keys
 
 	build_board
+	build_shim
 	build_uefi
 	build_teeos
 	build_atf

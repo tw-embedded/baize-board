@@ -40,3 +40,6 @@
 [submodule "u-boot"]
 	path = u-boot
 	url = https://github.com/tw-embedded/u-boot
+[submodule "shim"]
+	path = shim
+	url = https://github.com/tw-embedded/shim.git
