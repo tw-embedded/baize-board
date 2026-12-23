@@ -43,3 +43,6 @@
 [submodule "shim"]
 	path = shim
 	url = https://github.com/tw-embedded/shim.git
+[submodule "mbedtls"]
+	path = mbedtls
+	url = https://github.com/tw-embedded/mbedtls

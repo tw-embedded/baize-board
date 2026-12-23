@@ -81,6 +81,24 @@ function build_teeos() {
 	cd -
 }
 
+# Root of Trust Public Key
+function generate_rot_keys() {
+	if [ ! -d _cache/rot_keys ]; then
+		mkdir _cache/rot_keys
+		cd _cache/rot_keys
+		openssl genrsa -out rot_key.pem 2048
+		openssl rsa -in rot_key.pem -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -binary > rotpk_sha256.bin
+		# show only
+		openssl rsa -in rot_key.pem -pubout -outform DER 2>/dev/null | openssl dgst -sha256
+		cd -
+
+		if [ ! -d arm-trusted-firmware/build/fake/debug ]; then
+			mkdir -p arm-trusted-firmware/build/fake/debug
+		fi
+		cp _cache/rot_keys/* arm-trusted-firmware/build/fake/debug/
+	fi
+}
+
 function build_atf() {
 	if [ $SOC_DEBUG -eq 1 ]; then
 		ATF_PARA="DEBUG=1 -d"
@@ -91,8 +109,10 @@ function build_atf() {
 	TEEP=../optee_os/out/arm/core
 
 	cd arm-trusted-firmware/
-	make O=build ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- PLAT=fake BL32=$TEEP/tee-header_v2.bin BL32_EXTRA1=$TEEP/tee-pager_v2.bin BL32_EXTR2=$TEEP/tee-pageable_v2.bin BL32_RAM_LOCATION=tdram SPD=opteed BL33=$UEFIF all fip $ATF_PARA
-#MBEDTLS_DIR=<path-to-mbedtls-repo> TRUSTED_BOARD_BOOT=1 GENERATE_COT=1 DECRYPTION_SUPPORT=aes_gcm FW_ENC_STATUS=0 ENCRYPT_BL31=1 ENCRYPT_BL32=1
+	make O=build ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- PLAT=fake \
+		MBEDTLS_DIR=../mbedtls TRUSTED_BOARD_BOOT=1 GENERATE_COT=1 DECRYPTION_SUPPORT=aes_gcm FW_ENC_STATUS=0 ENCRYPT_BL31=1 ENCRYPT_BL32=1 \
+		BL32=$TEEP/tee-header_v2.bin BL32_EXTRA1=$TEEP/tee-pager_v2.bin BL32_EXTRA2=$TEEP/tee-pageable_v2.bin BL32_RAM_LOCATION=tdram SPD=opteed BL33=$UEFIF \
+		all fip $ATF_PARA
 	cd -
 }
 
@@ -512,6 +532,7 @@ function update_rootfs_for_android() {
 
 function main() {
 	echo "start building..."
+	generate_rot_keys
 	generate_uefi_keys
 
 	build_board
